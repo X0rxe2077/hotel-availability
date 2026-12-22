@@ -194,6 +194,7 @@ setTimeout(k,4000);})();</script>
   Segments: OTA = channels, Site = official website, GRP = 5+ rooms, TA = agency, IND = direct.
   Target compared with room revenue on the books (Exely booking totals, GEL). Past days are actual stays; Free RN counts only today and later.
   Target / day = month target / number of report days in that month (first month counted from the report start); % of target per day = revenue of the day / target per day.
+  % of target, balanced = a day above its target shows 100%, its surplus lowers the target of the weak days equally; the month target stays the same (hover a cell for the new day target).
   Source: Exely PMS API + Read Reservation API (booking creation date).<br>
   Updated <span id="f-upd"></span> · <a href="#" id="forget" hidden>Forget password</a>
 </footer>
@@ -261,6 +262,11 @@ function APP(DATA) {
     { k: "ADR GEL", f: function (a, x) { return '<td class="' + (a.rn ? "" : "z") + x + '">' + (a.rn ? num(a.adr) : "") + "</td>"; } },
     { k: "Pick-up 1d", f: function (a, x) { return cellPU(a.p1 - a.c1, a.r1, a.p1, a.c1, x); } },
     { k: "Pick-up 7d", f: function (a, x) { return cellPU(a.p7 - a.c7, a.r7, a.p7, a.c7, x); } },
+    { k: "% of target, balanced", day: true, f: function (a, x) {
+      if (!a.tgt) return '<td class="' + x + '"></td>';
+      if (a.lvl === undefined) return '<td class="' + x + '"></td>';
+      var p = a.lvl > a.rev ? a.rev / a.lvl : 1, s = Math.round(p * 100); if (p < 1 && s > 99) s = 99;
+      return '<td class="hm' + x + '" title="Day target after sharing: ' + num(Math.max(a.lvl, 0)) + ' GEL"><span class="' + tcls(p) + '">' + s + "%</span></td>"; } },
     { k: "Target GEL", mon: true, cls: "tg1", f: function (a, x) { return '<td class="' + x + '">' + (a.tgt ? num(a.tgt) : "") + "</td>"; } },
     { k: "% of target", mon: true, f: function (a, x) {
       if (!a.tgt) return '<td class="' + x + '"></td>';
@@ -269,6 +275,17 @@ function APP(DATA) {
       if (!a.tgt) return '<td class="' + x + '"></td>';
       var g = a.tgt - a.trev; return '<td class="' + x + '">' + (g > 0 ? num(g) : '<span class="pos">' + sgn(-g) + "</span>") + "</td>"; } }
   ];
+  /* surplus of days above target lowers the target of the weak days equally; month target stays the same (22.12.2026).
+     Returns the day target L: sum of max(revenue, L) over the month = month target; 0 if the month target is reached */
+  function balanced(o) {
+    var left = tgtOf(o), v = range(o.a, o.b).map(function (i) { return agg([i]).rev; }).sort(function (a, b) { return b - a; });
+    for (var k = 0; k < v.length; k++) {
+      var L = left / (v.length - k);
+      if (v[k] <= L) return L;
+      left -= v[k];
+    }
+    return 0;
+  }
   function dayTgt(a, o) { var t = tgtOf(o); if (t) { a.tgt = t / (o.b - o.a + 1); a.trev = a.rev; } return a; }
   function tcls(p) { return p < .5 ? "t0" : p < .8 ? "t1" : "t2"; }
   function tgtOf(o) { return DATA.targets[o.y + "-" + (o.m + 1)] || 0; }
@@ -346,13 +363,14 @@ function APP(DATA) {
     $("mode-month").classList.toggle("on", st.mode === "month");
     $("nav").style.display = st.mode === "days" ? "" : "none";
     if (st.mode === "days") {
-      var o = MONS[st.mon], cols = [];
+      var o = MONS[st.mon], cols = [], lvl = tgtOf(o) ? balanced(o) : 0;
       for (var i = o.a; i <= o.b; i++) {
         var t = dateOf(i), w = (t.getUTCDay() + 6) % 7, cls = [];
         if (w >= 5) cls.push("we");
         if (i < TODAY) cls.push("past");
         if (i === TODAY) cls.push("today");
         cols.push({ head: "<b>" + t.getUTCDate() + " " + MONTHS[o.m].slice(0, 3) + "</b>" + WD[w], agg: dayTgt(agg([i]), o), cls: cls.join(" ") });
+        cols[cols.length - 1].agg.lvl = lvl;
       }
       var tot = withTgt(agg(range(o.a, o.b)), [o]);
       drawGrid(cols, tot, MONTHS[o.m] + " " + o.y);
